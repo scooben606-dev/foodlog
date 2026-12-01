@@ -73,6 +73,10 @@ h2{font-size:15px;margin:0 0 4px;display:flex;justify-content:space-between}
 <div class="card hidden" id="productPanel">
   <h2 id="pName"></h2>
   <div class="muted" id="pPer"></div>
+  <div id="pWarn" class="hidden" style="margin-top:8px;font-size:14px;color:var(--danger)">
+    <div id="pWarnTxt"></div>
+    <button id="pFix" style="margin-top:6px;width:100%"></button>
+  </div>
   <div class="grid2">
     <div><div class="muted">Amount</div>
       <div style="display:flex;gap:6px"><input id="pGrams" type="number" inputmode="decimal"><select id="pUnit" style="width:76px"><option value="g">g</option><option value="ml">ml</option></select></div>
@@ -144,12 +148,19 @@ function fromOFF(prod){
   let k=n['energy-kcal_100g'];
   if(k==null&&n['energy_100g']!=null)k=n['energy_100g']/4.184;
   if(k==null)return null;
+  k=+k;
+  const has=x=>n[x]!=null&&n[x]!=='';
+  const p=+(n.proteins_100g||0),c=+(n.carbohydrates_100g||0),f=+(n.fat_100g||0);
+  let est=null;
+  if(has('proteins_100g')&&has('carbohydrates_100g')&&has('fat_100g')&&!(+n.alcohol_100g>0)){
+    const e=4*p+4*c+9*f;
+    if(Math.abs(k-e)>Math.max(40,e*0.5))est=e;
+  }
   const brand=(prod.brands||'').split(',')[0].trim();
   const unitText=[prod.serving_quantity_unit,prod.serving_size,prod.quantity].filter(Boolean).join(' ');
-  const unit=/\d\s*(ml|cl|l)\b|^ml$/i.test(unitText)||/^ml$/i.test(prod.serving_quantity_unit||'')?'ml':'g';
+  const unit=/\d\s*(ml|cl|l)\b/i.test(unitText)||/^ml$/i.test(prod.serving_quantity_unit||'')?'ml':'g';
   return {name:[brand,prod.product_name].filter(Boolean).join(' – ')||'Unknown product',
-    kcal:+k,p:+(n.proteins_100g||0),c:+(n.carbohydrates_100g||0),f:+(n.fat_100g||0),
-    serving:parseFloat(prod.serving_quantity)||null,unit,per100:true};
+    kcal:k,p,c,f,est,serving:parseFloat(prod.serving_quantity)||null,unit,per100:true};
 }
 
 function showProduct(p){
@@ -157,6 +168,11 @@ function showProduct(p){
   const u=p.unit||'g';
   $('pName').textContent=p.name;
   $('pPer').textContent=`Per 100${u}: ${r(p.kcal)} kcal · P${r1(p.p)} C${r1(p.c)} F${r1(p.f)}`;
+  if(p.est!=null){
+    $('pWarnTxt').textContent=`These calories look wrong. Based on the nutrients it should be about ${r(p.est)} kcal per 100${u}.`;
+    $('pFix').textContent=`Use ${r(p.est)} kcal per 100${u}`;
+    $('pWarn').classList.remove('hidden');
+  }else $('pWarn').classList.add('hidden');
   $('pMeal').innerHTML=mealOpts();
   $('pUnit').value=u;
   $('pGrams').value=p.serving||100;calc();
@@ -184,7 +200,7 @@ async function search(){
     const d=await res.json();
     results=(d.products||[]).map(fromOFF).filter(Boolean);
     msg(results.length?'':'No results. Try different words.');
-    $('results').innerHTML=results.map((p,i)=>`<div class="item"><div>${esc(p.name)}<div class="muted">${r(p.kcal)} kcal per 100${p.unit}</div></div><button data-res="${i}">Pick</button></div>`).join('');
+    $('results').innerHTML=results.map((p,i)=>`<div class="item"><div>${esc(p.name)}<div class="muted">${r(p.kcal)} kcal per 100${p.unit}${p.est!=null?' · check calories':''}</div></div><button data-res="${i}">Pick</button></div>`).join('');
   }catch(e){msg("Couldn't reach the food database. Check your connection.")}
 }
 
@@ -215,6 +231,11 @@ $('qGo').onclick=search;
 $('q').onkeydown=e=>{if(e.key==='Enter')search()};
 $('pGrams').oninput=calc;
 $('pUnit').onchange=calc;
+$('pFix').onclick=()=>{
+  const g=$('pGrams').value,u=$('pUnit').value;
+  showProduct({...current,kcal:current.est,est:null});
+  $('pGrams').value=g;$('pUnit').value=u;calc();
+};
 $('pCancel').onclick=$('mCancel').onclick=()=>{hideAll();msg('')};
 $('pAdd').onclick=()=>{
   const g=parseFloat($('pGrams').value);
