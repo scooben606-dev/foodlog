@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Food Log">
+<meta name="theme-color" content="#1d9e75">
+<title>Food Log</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+:root{--bg:#f6f6f4;--card:#fff;--text:#1a1a1a;--muted:#6b6b6b;--line:#e5e5e2;--accent:#1d9e75;--danger:#d64545}
+@media (prefers-color-scheme:dark){:root{--bg:#121212;--card:#1e1e1e;--text:#eee;--muted:#999;--line:#333}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:var(--bg);color:var(--text);padding:env(safe-area-inset-top) 0 40px}
+main{max-width:520px;margin:0 auto;padding:12px}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px}
+.top{display:flex;justify-content:space-between;align-items:center}
+.top h1{font-size:17px;margin:0}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;padding:10px 14px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+input,select{font:inherit;font-size:16px;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.big{font-size:28px;font-weight:600}
+.muted{color:var(--muted);font-size:13px}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:12px 0 8px}
+.bar div{height:100%;background:var(--accent);width:0}
+.macros{display:flex;justify-content:space-between;font-size:14px}
+.actions{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.item{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line);gap:8px}
+.item button{padding:6px 12px}
+.hidden{display:none}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+h2{font-size:15px;margin:0 0 4px;display:flex;justify-content:space-between}
+#reader{width:100%;border-radius:10px;overflow:hidden}
+</style>
+</head>
+<body>
+<main>
+<div class="card top">
+  <button id="prev">‹</button><h1 id="dateLabel">Today</h1><button id="next">›</button>
+</div>
+
+<div class="card">
+  <div class="stats">
+    <div><div class="muted">Eaten</div><div class="big" id="eaten">0</div></div>
+    <div><div class="muted">Remaining</div><div class="big" id="left">0</div></div>
+  </div>
+  <div class="bar"><div id="bar"></div></div>
+  <div class="macros"><span>Protein <b id="p">0</b>g</span><span>Carbs <b id="c">0</b>g</span><span>Fat <b id="f">0</b>g</span></div>
+  <div class="muted" style="margin-top:8px">Goal <span id="goalTxt"></span> kcal · <a href="#" id="editGoal" style="color:var(--accent)">change</a></div>
+</div>
+
+<div class="card actions">
+  <button class="primary" id="scanBtn">Scan</button>
+  <button id="searchBtn">Search</button>
+  <button id="manualBtn">Manual</button>
+</div>
+
+<div class="card hidden" id="msg"></div>
+
+<div class="card hidden" id="scanPanel">
+  <div id="reader"></div>
+  <div class="grid2"><input id="codeInput" inputmode="numeric" placeholder="Or type barcode"><button id="codeGo">Look up</button></div>
+  <button id="stopScan" style="width:100%">Close</button>
+</div>
+
+<div class="card hidden" id="searchPanel">
+  <div class="grid2" style="grid-template-columns:1fr auto"><input id="q" placeholder="Search, e.g. Warburtons crumpets"><button id="qGo">Go</button></div>
+  <div id="results"></div>
+</div>
+
+<div class="card hidden" id="productPanel">
+  <h2 id="pName"></h2>
+  <div class="muted" id="pPer"></div>
+  <div class="grid2">
+    <div><div class="muted">Amount (g)</div><input id="pGrams" type="number" inputmode="decimal"></div>
+    <div><div class="muted">Meal</div><select id="pMeal"></select></div>
+  </div>
+  <div class="muted" id="pCalc" style="margin-bottom:8px"></div>
+  <div class="grid2"><button id="pCancel">Cancel</button><button class="primary" id="pAdd">Add</button></div>
+</div>
+
+<div class="card hidden" id="manualPanel">
+  <input id="mName" placeholder="Food name">
+  <div class="grid2"><input id="mKcal" type="number" inputmode="decimal" placeholder="kcal"><input id="mP" type="number" inputmode="decimal" placeholder="Protein g"></div>
+  <div class="grid2"><input id="mC" type="number" inputmode="decimal" placeholder="Carbs g"><input id="mF" type="number" inputmode="decimal" placeholder="Fat g"></div>
+  <select id="mMeal"></select>
+  <div class="grid2"><button id="mCancel">Cancel</button><button class="primary" id="mAdd">Add</button></div>
+</div>
+
+<div id="meals"></div>
+<div class="card"><h2>Recent</h2><div id="recent"></div></div>
+</main>
+
+<script>
+const MEALS=['Breakfast','Lunch','Dinner','Snacks'];
+const $=id=>document.getElementById(id);
+const load=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}};
+const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+let diary=load('diary',{}),goal=load('goal',2000),recent=load('recent',[]);
+let results=[],current=null,scanner=null,scanning=false;
+let day=new Date();day.setHours(0,0,0,0);
+const key=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const r=n=>Math.round(n),r1=n=>Math.round(n*10)/10;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function msg(t){$('msg').textContent=t;$('msg').classList.toggle('hidden',!t)}
+function defaultMeal(){const h=new Date().getHours();return MEALS[h<11?0:h<15?1:h<21?2:3]}
+function mealOpts(){const d=defaultMeal();return MEALS.map(m=>`<option ${m===d?'selected':''}>${m}</option>`).join('')}
+function hideAll(){stopScan();['searchPanel','productPanel','manualPanel'].forEach(i=>$(i).classList.add('hidden'))}
+function show(id){hideAll();$(id).classList.remove('hidden')}
+
+function render(){
+  const today=new Date();today.setHours(0,0,0,0);
+  const diff=Math.round((day-today)/864e5);
+  $('dateLabel').textContent=diff===0?'Today':diff===-1?'Yesterday':diff===1?'Tomorrow':day.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+  const items=diary[key(day)]||[];
+  const t=items.reduce((a,i)=>({k:a.k+i.kcal,p:a.p+i.p,c:a.c+i.c,f:a.f+i.f}),{k:0,p:0,c:0,f:0});
+  const over=t.k>goal;
+  $('eaten').textContent=r(t.k);$('left').textContent=r(goal-t.k);
+  $('left').style.color=over?'var(--danger)':'';
+  $('bar').style.width=Math.min(100,t.k/goal*100)+'%';
+  $('bar').style.background=over?'var(--danger)':'var(--accent)';
+  $('p').textContent=r(t.p);$('c').textContent=r(t.c);$('f').textContent=r(t.f);
+  $('goalTxt').textContent=goal;
+  $('meals').innerHTML=MEALS.map(m=>{
+    const list=items.map((it,idx)=>({...it,idx})).filter(i=>i.meal===m);
+    const kc=list.reduce((a,i)=>a+i.kcal,0);
+    return `<div class="card"><h2><span>${m}</span><span class="muted">${r(kc)} kcal</span></h2>${
+      list.map(i=>`<div class="item"><div>${esc(i.name)}<div class="muted">${i.grams?r(i.grams)+'g · ':''}${r(i.kcal)} kcal · P${r(i.p)} C${r(i.c)} F${r(i.f)}</div></div><button data-del="${i.idx}">✕</button></div>`).join('')
+      ||'<div class="muted">Nothing logged</div>'}</div>`}).join('');
+  $('recent').innerHTML=recent.length?recent.map((x,i)=>`<div class="item"><div>${esc(x.name)}<div class="muted">${r(x.kcal)} kcal${x.per100?' per 100g':''}</div></div><button data-rec="${i}">+</button></div>`).join(''):'<div class="muted">Foods you add will show here</div>';
+}
+
+function addEntry(e){const k=key(day);(diary[k]=diary[k]||[]).push(e);save('diary',diary);render()}
+function addRecent(x){recent=[x,...recent.filter(y=>y.name!==x.name)].slice(0,15);save('recent',recent);render()}
+
+function fromOFF(prod){
+  const n=prod.nutriments||{};
+  let k=n['energy-kcal_100g'];
+  if(k==null&&n['energy_100g']!=null)k=n['energy_100g']/4.184;
+  if(k==null)return null;
+  const brand=(prod.brands||'').split(',')[0].trim();
+  return {name:[brand,prod.product_name].filter(Boolean).join(' – ')||'Unknown product',
+    kcal:+k,p:+(n.proteins_100g||0),c:+(n.carbohydrates_100g||0),f:+(n.fat_100g||0),
+    serving:parseFloat(prod.serving_quantity)||null,per100:true};
+}
+
+function showProduct(p){
+  current=p;show('productPanel');msg('');
+  $('pName').textContent=p.name;
+  $('pPer').textContent=`Per 100g: ${r(p.kcal)} kcal · P${r1(p.p)} C${r1(p.c)} F${r1(p.f)}`;
+  $('pMeal').innerHTML=mealOpts();
+  $('pGrams').value=p.serving||100;calc();
+}
+function calc(){const g=parseFloat($('pGrams').value)||0;$('pCalc').textContent=`${r(current.kcal*g/100)} kcal for ${g}g`}
+
+async function lookup(code){
+  msg('Looking up…');
+  try{
+    const res=await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,nutriments,serving_quantity`);
+    const d=await res.json();
+    if(d.status!==1){msg('Product not found. Try Search or add it manually.');return}
+    const p=fromOFF(d.product);
+    if(!p){msg('No calorie info for this product. Add it manually.');return}
+    showProduct(p);
+  }catch(e){msg("Couldn't reach the food database. Check your connection.")}
+}
+
+async function search(){
+  const q=$('q').value.trim();
+  if(!q){msg('Type something to search.');return}
+  msg('Searching…');$('results').innerHTML='';
+  try{
+    const res=await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=product_name,brands,nutriments,serving_quantity`);
+    const d=await res.json();
+    results=(d.products||[]).map(fromOFF).filter(Boolean);
+    msg(results.length?'':'No results. Try different words.');
+    $('results').innerHTML=results.map((p,i)=>`<div class="item"><div>${esc(p.name)}<div class="muted">${r(p.kcal)} kcal per 100g</div></div><button data-res="${i}">Pick</button></div>`).join('');
+  }catch(e){msg("Couldn't reach the food database. Check your connection.")}
+}
+
+async function startScan(){
+  if(scanner)return;
+  show('scanPanel');msg('');
+  if(!window.Html5Qrcode){msg("The scanner didn't load. Type the barcode instead.");return}
+  const F=Html5QrcodeSupportedFormats;
+  scanner=new Html5Qrcode('reader',{formatsToSupport:[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E],verbose:false});
+  scanning=true;
+  try{
+    await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:140}},
+      code=>{if(!scanning)return;scanning=false;stopScan();lookup(code)},()=>{});
+  }catch(e){scanner=null;scanning=false;msg('Camera unavailable. Allow camera access, or type the barcode.')}
+}
+function stopScan(){
+  $('scanPanel').classList.add('hidden');
+  const s=scanner;scanner=null;scanning=false;
+  if(s)s.stop().then(()=>s.clear()).catch(()=>{});
+}
+
+$('scanBtn').onclick=startScan;
+$('searchBtn').onclick=()=>{show('searchPanel');msg('');$('q').focus()};
+$('manualBtn').onclick=()=>{show('manualPanel');msg('');$('mMeal').innerHTML=mealOpts()};
+$('stopScan').onclick=stopScan;
+$('codeGo').onclick=()=>{const c=$('codeInput').value.trim();if(!/^\d{6,14}$/.test(c)){msg('Enter a barcode (digits only).');return}$('codeInput').value='';stopScan();lookup(c)};
+$('qGo').onclick=search;
+$('q').onkeydown=e=>{if(e.key==='Enter')search()};
+$('pGrams').oninput=calc;
+$('pCancel').onclick=$('mCancel').onclick=()=>{hideAll();msg('')};
+$('pAdd').onclick=()=>{
+  const g=parseFloat($('pGrams').value);
+  if(!(g>0)){msg('Enter an amount in grams.');return}
+  const p=current,m=g/100;
+  addEntry({name:p.name,grams:g,kcal:p.kcal*m,p:p.p*m,c:p.c*m,f:p.f*m,meal:$('pMeal').value});
+  addRecent(p);hideAll();msg('');
+};
+$('mAdd').onclick=()=>{
+  const n=$('mName').value.trim(),k=parseFloat($('mKcal').value);
+  if(!n||!(k>=0)){msg('Enter a name and calories.');return}
+  const e={name:n,kcal:k,p:+$('mP').value||0,c:+$('mC').value||0,f:+$('mF').value||0};
+  addEntry({...e,meal:$('mMeal').value});addRecent({...e,per100:false});
+  ['mName','mKcal','mP','mC','mF'].forEach(i=>$(i).value='');hideAll();msg('');
+};
+$('prev').onclick=()=>{day.setDate(day.getDate()-1);render()};
+$('next').onclick=()=>{day.setDate(day.getDate()+1);render()};
+$('editGoal').onclick=e=>{e.preventDefault();const v=parseInt(prompt('Daily calorie goal',goal));if(v>0){goal=v;save('goal',goal);render()}};
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.del!==undefined){diary[key(day)].splice(+b.dataset.del,1);save('diary',diary);render()}
+  if(b.dataset.res!==undefined)showProduct(results[+b.dataset.res]);
+  if(b.dataset.rec!==undefined){const x=recent[+b.dataset.rec];if(x.per100)showProduct(x);else addEntry({...x,meal:defaultMeal()})}
+});
+render();
+</script>
+</body>
+</html>
